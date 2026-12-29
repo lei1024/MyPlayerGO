@@ -41,6 +41,7 @@ class PlayerModel(private val app:Application) {
     private var pendingSubtitles=emptyList<String>()
     private var subtitlesAttached=false
     private var currentUri:Uri?=null
+    private var progressTick=0
     private var remote=false
     private val prefs=app.getSharedPreferences("media",0)
     init {
@@ -63,6 +64,7 @@ class PlayerModel(private val app:Application) {
                     }
                     if(engine.snapshot.ready) comments=(NativeBridge.call("DanmakuComments") as? JSONArray).objects()
                 }
+                if(playerVisible && ++progressTick%5==0) checkpointLocal()
                 delay(1000)
             }
         }
@@ -201,8 +203,16 @@ class PlayerModel(private val app:Application) {
         val path=plan.optString("path").ifBlank { kotlin.error("无法解析标题") }
         discRequest=req;discTitles=plan.optJSONArray("titles").objects();engine.load(path,title)
     }
+    fun checkpointLocal() {
+        val uri=currentUri ?: return
+        if(!engine.snapshot.ready) return
+        val pos=if(engine.snapshot.eof) 0.0 else engine.snapshot.position
+        local=local.map { if(it.optString("uri")==uri.toString()) JSONObject(it.toString()).put("position",pos) else it }
+        persistLocal()
+    }
+    fun checkpoint() { checkpointLocal(); if(remote && playerVisible) scope.launch { runCatching { NativeBridge.call("HostState",engine.hostState(),false);NativeBridge.call("HostSaveProgress") } } }
     fun closePlayer()=scope.launch {
-        currentUri?.let { uri -> local=local.map { if(it.optString("uri")==uri.toString()) JSONObject(it.toString()).put("position",engine.snapshot.position) else it };persistLocal() }
+        checkpointLocal()
         closeRemote();currentUri=null;engine.stop();playerVisible=false;comments=emptyList();discTitles=emptyList();discRequest=null; if(ready) runCatching { refreshState() }
     }
     fun refreshDl()=job { refreshDownloads() }

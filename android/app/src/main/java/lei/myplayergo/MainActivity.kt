@@ -74,6 +74,7 @@ class MainActivity:ComponentActivity() {
         } }
         process(intent)
     }
+    override fun onPause() { super.onPause(); model.checkpoint() }
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent);process(intent) }
     private fun process(intent:Intent?) { if(intent?.action==Intent.ACTION_VIEW) intent.data?.let { model.openUri(it,false) } }
     override fun onUserLeaveHint() { super.onUserLeaveHint(); if(model.playerVisible && !model.engine.snapshot.paused) enterPip() }
