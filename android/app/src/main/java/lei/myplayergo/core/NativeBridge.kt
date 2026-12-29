@@ -23,7 +23,11 @@ object NativeBridge {
     }
 
     suspend fun start(context: Context) = withContext(Dispatchers.IO) {
+        val certFile=File(context.filesDir,"cloud-ca.pem")
+        context.assets.open("cacert.pem").use { input -> certFile.outputStream().use { output -> input.copyTo(output) } }
         val config = json(
+            "openList" to File(context.applicationInfo.nativeLibraryDir,"libopenlist.so").absolutePath,
+            "certFile" to certFile.absolutePath,
             "dataDir" to File(context.filesDir,"core").absolutePath,
             "cacheDir" to File(context.cacheDir,"core").absolutePath,
             "downloadDir" to (context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(context.filesDir,"downloads")).absolutePath,

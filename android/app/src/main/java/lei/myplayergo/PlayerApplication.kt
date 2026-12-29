@@ -34,6 +34,12 @@ class PlayerModel(private val app:Application) {
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf("")
     var playerVisible by mutableStateOf(false); private set
+    var driveStatus by mutableStateOf(JSONObject()); private set
+    var driveForms by mutableStateOf(emptyList<JSONObject>()); private set
+    var driveBusy by mutableStateOf(false); private set
+    var driveError by mutableStateOf(""); private set
+    var driveSignIn by mutableStateOf(JSONObject()); private set
+    private var driveGeneration=0
     var title by mutableStateOf(""); private set
     var comments by mutableStateOf(emptyList<JSONObject>()); private set
     var discTitles by mutableStateOf(emptyList<JSONObject>()); private set
@@ -76,13 +82,13 @@ class PlayerModel(private val app:Application) {
         try { action() } catch(e:Exception) { error=e.message?: "操作失败" } finally { busy=false }
     }
     fun refresh()=job { refreshState() }
-    fun browse(server:JSONObject,path:String=server.optString("path"))=job {
+    fun browse(server:JSONObject,path:String="/")=job {
         val result=NativeBridge.call("ListDirectory",server.optString("id"),path) as JSONObject
         activeServer=server; directory=result.optString("path",path); entries=result.optJSONArray("entries").objects()
     }
     fun clearBrowse() { activeServer=null; entries=emptyList(); directory="" }
-    fun parent() { val server=activeServer ?: return; val root=server.optString("path")
-        if(directory==root || directory.isBlank() || directory=="/") clearBrowse()
+    fun parent() { val server=activeServer ?: return
+        if(directory.isBlank() || directory=="/") clearBrowse()
         else browse(server,directory.trimEnd('/').substringBeforeLast('/',"").ifBlank { "/" })
     }
     fun scan()=job {
@@ -96,6 +102,68 @@ class PlayerModel(private val app:Application) {
                 listOf("posterUrl","backdropUrl","overview","year","title").forEach { field -> if(match.has(field)&&match.optString(field).isNotBlank()) put(field,match.get(field)) }
             } else item
         }
+    }
+    fun refreshDriveForms()=scope.launch {
+        if(driveBusy)return@launch
+        driveBusy=true; driveError=""
+        try {
+            driveStatus=NativeBridge.call("AndroidDriveStatus") as JSONObject
+            if(driveStatus.optBoolean("installed")&&driveStatus.optBoolean("enabled")) {
+                driveForms=(NativeBridge.call("AndroidDriveForms") as? JSONArray).objects()
+            } else driveForms=emptyList()
+        } catch(e:Exception) { driveError=e.message?:"网盘引擎启动失败" } finally { driveBusy=false }
+    }
+    fun setDriveEnabled(enabled:Boolean)=scope.launch {
+        if(driveBusy)return@launch
+        driveBusy=true;driveError=""
+        try {
+            NativeBridge.call("AndroidDriveEnabled",enabled);refreshState()
+            driveStatus=NativeBridge.call("AndroidDriveStatus") as JSONObject
+            driveForms=if(enabled)(NativeBridge.call("AndroidDriveForms") as? JSONArray).objects() else emptyList()
+        } catch(e:Exception) {driveError=e.message.orEmpty()} finally {driveBusy=false}
+    }
+    fun clearDriveError(){driveError=""}
+    fun resetDriveSignIn(){driveSignIn=JSONObject();driveError=""}
+    fun startDriveQr(kind:String, serverId:String, space:String)=scope.launch {
+        if (driveBusy) return@launch
+        val generation=++driveGeneration
+        driveBusy=true;driveError="";driveSignIn=json("kind" to kind,"phase" to "loading")
+        try {
+            val result=NativeBridge.call("DriveSignInStart",kind,serverId,json("space" to space)) as JSONObject
+            if(generation!=driveGeneration) {
+                NativeBridge.call("DriveSignInCancel",result.optLong("id"))
+            } else if(driveSignIn.optString("phase")=="loading") driveSignIn=result
+        } catch(e:Exception) {
+            if(generation==driveGeneration) { driveError=e.message.orEmpty();driveSignIn=json("kind" to kind,"phase" to "error") }
+        } finally { if(generation==driveGeneration)driveBusy=false }
+    }
+    fun cancelDriveQr()=scope.launch {
+        ++driveGeneration
+        val id=driveSignIn.optLong("id")
+        driveSignIn=JSONObject();driveBusy=false
+        if(id!=0L)runCatching{NativeBridge.call("DriveSignInCancel",id)}
+    }
+    fun connectDrive(kind:String,serverId:String,name:String,values:JSONObject)=scope.launch {
+        if(driveBusy)return@launch
+        driveBusy=true;driveError="";driveSignIn=json("kind" to kind,"phase" to "opening")
+        try {
+            val server=NativeBridge.call("AndroidDriveSignInForm",kind,serverId,name,values) as JSONObject
+            refreshState()
+            driveSignIn=json("kind" to kind,"phase" to "done","server" to server)
+        } catch(e:Exception) {
+            driveError=e.message?:"连接失败";driveSignIn=json("kind" to kind,"phase" to "error")
+        } finally {
+            driveBusy=false
+            values.keys().asSequence().toList().forEach { values.remove(it) }
+        }
+    }
+    fun removeServer(id:String)=job { NativeBridge.call("DeleteServer",id);clearBrowse();refreshState() }
+    fun addCurrentFolderToLibrary()=job {
+        val server=activeServer ?: return@job
+        val updated=JSONObject(server.toString())
+        val paths=server.optJSONArray("libraryPaths").strings().toMutableSet()
+        paths.add(directory.ifBlank { "/" }); updated.put("libraryPaths",JSONArray(paths.toList()))
+        activeServer=NativeBridge.call("UpsertServer",updated) as JSONObject;refreshState()
     }
     fun configureMetadata(key:String)=job { val settings=JSONObject(state.optJSONObject("settings")?.toString()?:"{}");settings.put("tmdbKey",key);NativeBridge.call("SaveSettings",settings);refreshState() }
     fun configureCloud(host:String,port:String,path:String,username:String,pass:String,account:String,mode:String)=job {
@@ -186,6 +254,11 @@ class PlayerModel(private val app:Application) {
                 if(args.isNotEmpty() && args[0] in setOf("seek","set_property","set","cycle","add","sub-add","audio-add","stop","script-message","show-text","playlist-next")) engine.command(*args.toTypedArray())
             }
             "mpg:stopped" -> if(remote) { engine.stop(); remote=false;playerVisible=false }
+            "myplayergo:drive-signin" -> if(data!=null && data.optLong("id")!=0L && data.optString("kind")==driveSignIn.optString("kind") && (driveSignIn.optLong("id")==0L||driveSignIn.optLong("id")==data.optLong("id"))) {
+                driveSignIn=data
+                if(data.optString("phase")=="done")refreshState()
+                if(data.optString("phase")=="error")driveError=data.optString("error")
+            }
             "myplayergo:iptv-changed" -> runCatching { refreshTv() }
             "myplayergo:downloads" -> runCatching { refreshDownloads() }
         }

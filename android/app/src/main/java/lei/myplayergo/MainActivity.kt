@@ -91,6 +91,7 @@ class MainActivity:ComponentActivity() {
     var tab by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<JSONObject?>(null) }
+    var driveServer by remember { mutableStateOf<JSONObject?>(null) }
     var query by remember { mutableStateOf("") }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { m.openUri(it) } }
     val open={ picker.launch(arrayOf("video/*","audio/*","application/octet-stream")) }
@@ -119,13 +120,14 @@ class MainActivity:ComponentActivity() {
                     item { Box(Modifier.fillMaxWidth().heightIn(min=215.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF39305C),Color(0xFF222B3B),Color(0xFF151820)))).padding(24.dp)) {
                         Column { Text("CINEMA  /  PERSONAL",fontSize=10.sp,color=accent,letterSpacing=3.sp)
                             Spacer(Modifier.height(18.dp));Text("你的私人影院",fontSize=30.sp,fontWeight=FontWeight.SemiBold)
-                            Text("本地文件、NAS 与媒体服务器，随处续播。",color=Color(0xFFCFCCDB),fontSize=14.sp)
+                            Text("网盘、本地文件、NAS 与媒体服务器，随处续播。",color=Color(0xFFCFCCDB),fontSize=14.sp)
                             Spacer(Modifier.height(18.dp)); Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                                 Button(onClick=open) { Icon(Icons.Default.PlayArrow,null);Text(" 打开媒体") }
                                 OutlinedButton(onClick={tab=2;sheet="server"},enabled=m.ready){Text("添加片源")}
                             }
                         }
                     } }
+                    item { MediaRow(json("title" to "连接我的网盘"),"夸克、115、阿里、百度、天翼等 · 手机内置 OpenList",onClick={tab=2;driveServer=null;sheet="drives"}) }
                     item { Section("继续观看","本地与共享核心的真实历史") }
                     items(m.local){v->MediaRow(v,"本地 · "+formatTime(v.optDouble("position",0.0)),onClick={m.play(v)})}
                     items(m.state.optJSONArray("history").objects()){v->MediaRow(v,"网络 · "+formatTime(v.optDouble("positionSec",0.0)),onClick={m.play(v)})}
@@ -144,11 +146,15 @@ class MainActivity:ComponentActivity() {
                 2 -> {
                     val srv=m.activeServer
                     if(srv==null) {
-                        item { Button(onClick={sheet="server"},enabled=m.ready,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Add,null);Text(" 添加媒体源")} }
-                        items(m.state.optJSONArray("servers").objects()){v->MediaRow(v,v.optString("protocol").uppercase()+" · "+v.optString("host"),onClick={m.browse(v)})}
-                        if(m.state.optJSONArray("servers").objects().isEmpty()) item { Empty("连接你的存储","SMB、WebDAV、NFS、SFTP、FTP 与 Jellyfin/Emby/Plex。") }
+                        item { Button(onClick={driveServer=null;sheet="drives"},enabled=m.ready,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Cloud,null);Text(" 添加网盘 · 插件")} }
+                        item { OutlinedButton(onClick={sheet="server"},enabled=m.ready,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Add,null);Text(" 添加其他媒体源")} }
+                        items(m.state.optJSONArray("servers").objects()){v->
+                            val kind=driveKind(v)
+                            MediaRow(v,if(kind.isNotBlank()) "网盘 · "+driveName(kind)+(if(v.optBoolean("needsLogin")) " · 需要重新登录" else "") else v.optString("protocol").uppercase()+" · "+v.optString("host"),onClick={if(kind.isNotBlank()&&v.optBoolean("needsLogin")) {driveServer=v;sheet="drives"} else m.browse(v)},more={driveServer=v;sheet="sourceOptions"})
+                        }
+                        if(m.state.optJSONArray("servers").objects().isEmpty()) item { Empty("连接你的存储","直接登录网盘，或使用 SMB、WebDAV、NFS、SFTP、FTP 与 Jellyfin/Emby/Plex。") }
                     } else {
-                        item { TextButton(onClick={m.parent()}) { Icon(Icons.Default.ArrowBack,null);Text(" "+srv.name()) };Text(m.directory,color=muted,fontSize=12.sp) }
+                        item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={m.parent()},modifier=Modifier.weight(1f)) { Icon(Icons.Default.ArrowBack,null);Text(" "+srv.name(),maxLines=1) };TextButton(onClick={m.addCurrentFolderToLibrary()},enabled=!m.busy){Text("加入片库")}};Text(m.directory,color=muted,fontSize=12.sp) }
                         items(m.entries){v->val folder=v.optString("kind") in listOf("dir","folder","directory","share","library","series","season")
                             MediaRow(v,if(folder)"文件夹" else v.optString("kind"),onClick={if(folder)m.browse(srv,v.optString("path")) else m.play(v)},more=if(folder)null else { { selected=v;sheet="media" } },folder=folder)
                         }
@@ -166,6 +172,8 @@ class MainActivity:ComponentActivity() {
                     item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={m.refreshDl()},enabled=m.ready){Text("刷新")};OutlinedButton(onClick={m.pauseDownloads(true)},enabled=m.ready){Text("暂停")};OutlinedButton(onClick={m.pauseDownloads(false)},enabled=m.ready){Text("继续")}} }
                     items(m.downloads){v->MediaRow(v,v.optString("state")+" · "+v.optLong("bytes")/1024+" KB",onClick={m.playDownload(v)})}
                     if(m.downloads.isEmpty()) item { Empty("还没有下载任务","在片库或文件详情中选择下载。") }
+                    item { Section("插件","手机本机运行，按需启动") }
+                    item { MediaRow(json("title" to "网盘插件 · OpenList"),"添加、管理及重新登录网盘",onClick={driveServer=null;sheet="drives"}) }
                     item { Section("播放体验","能力与账户") }
                     item { MediaRow(json("title" to "账户同步"),"同步已配置的账户",onClick={m.sync()},more={sheet="cloud"}) }
                     item { MediaRow(json("title" to "配置海报与元数据"),"使用自己的 TMDB API Key",onClick={sheet="metadata"}) }
@@ -178,6 +186,17 @@ class MainActivity:ComponentActivity() {
         }
     }
     when(sheet) {
+        "drives" -> CloudDriveDialog(m,driveServer){sheet="";driveServer=null}
+        "sourceOptions" -> driveServer?.let { srv ->
+            val kind=driveKind(srv)
+            AlertDialog(onDismissRequest={sheet=""},title={Text(srv.name())},text={Column {
+                TextButton(onClick={m.browse(srv);sheet=""}){Text("浏览目录")}
+                if(kind.isNotBlank()) TextButton(onClick={sheet="drives"}){Text("重新授权网盘")}
+                TextButton(onClick={sheet="removeSource"}){Text("移除片源")}
+            }},confirmButton={TextButton(onClick={sheet=""}){Text("完成")}})
+        }
+        "removeSource" -> driveServer?.let { srv -> AlertDialog(onDismissRequest={sheet=""},title={Text("移除 "+srv.name()+"？")},text={Text("只移除应用中的连接及授权，不删除网盘中的文件。")},confirmButton={Button(onClick={m.removeServer(srv.optString("id"));sheet=""}){Text("移除")}},dismissButton={TextButton(onClick={sheet=""}){Text("取消")}}) }
+
         "server" -> ServerDialog(m){sheet=""}
         "url" -> FormDialog("打开网络媒体",listOf("媒体地址" to "https://"),{sheet=""}){v->
             val u=v[0];if(u.startsWith("https://")||u.startsWith("http://")){m.play(json("title" to u.substringAfterLast('/'),"path" to u),"");sheet=""}else m.error="请填写 HTTP(S) 地址"

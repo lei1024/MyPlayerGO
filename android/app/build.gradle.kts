@@ -10,8 +10,8 @@ android {
         applicationId = "lei.myplayergo.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 100
-        versionName = "0.1.0-android"
+        versionCode = 200
+        versionName = "0.2.0-android"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -32,7 +32,7 @@ android {
         if (!keyPath.isNullOrBlank()) signingConfig = signingConfigs.getByName("release")
         isMinifyEnabled = false
     } }
-    packaging { jniLibs { useLegacyPackaging = true }; resources.excludes += setOf("META-INF/LICENSE*","META-INF/NOTICE*","META-INF/DEPENDENCIES") }
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libopenlist.so" }; resources.excludes += setOf("META-INF/LICENSE*","META-INF/NOTICE*","META-INF/DEPENDENCIES") }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21) } }
 dependencies {

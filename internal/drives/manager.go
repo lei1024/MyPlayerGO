@@ -45,11 +45,20 @@ func programName() string {
 }
 
 // Program is the extension's program.
-func Program(dataDir string) string { return filepath.Join(ProgramDir(dataDir), programName()) }
+func Program(dataDir string) string { return programIn(ProgramDir(dataDir)) }
+
+// Android cannot execute files downloaded into writable app data. The app
+// ships the official PIE as an extracted native artifact instead.
+func programIn(dir string) string {
+	if runtime.GOOS == "android" {
+		return os.Getenv("MPG_ANDROID_OPENLIST")
+	}
+	return filepath.Join(dir, programName())
+}
 
 // ProgramValid says dir holds the program.
 func ProgramValid(dir string) bool {
-	fi, err := os.Stat(filepath.Join(dir, programName()))
+	fi, err := os.Stat(programIn(dir))
 	return err == nil && fi.Mode().IsRegular() && fi.Size() > 1<<20
 }
 
@@ -226,7 +235,7 @@ func (m *Manager) start(ctx context.Context, bin, secret string) (*process, erro
 	if err := writeConfig(filepath.Join(data, "config.json"), port); err != nil {
 		return nil, err
 	}
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" && runtime.GOOS != "android" {
 		_ = os.Chmod(bin, 0o755) // a zip packed on Windows doesn't say so
 	}
 	cmd := exec.Command(bin, "server", "--data", data)

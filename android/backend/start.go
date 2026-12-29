@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/netproxy"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/buildinfo"
+	"github.com/WhiteBr1ck/MyPlayerGO/internal/drives"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/fonts"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/i18n"
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/mpv"
@@ -31,6 +32,8 @@ import (
 // startConfig is what the Swift side starts the backend with.
 type startConfig struct {
 	DataDir     string `json:"dataDir"`
+	OpenList    string `json:"openList"`
+	CertFile    string `json:"certFile"`
 	CacheDir    string `json:"cacheDir"`
 	DownloadDir string `json:"downloadDir"`
 	// Container is the app's container: iOS moves it with an update, and
@@ -107,6 +110,15 @@ func start(c startConfig) error {
 		s.Settings.MultiInstance = false
 		s.Settings.ProxyMode = "" // the phone's own; there is no page for another
 	})
+	if c.OpenList != "" {
+		_ = os.Setenv("MPG_ANDROID_OPENLIST", c.OpenList)
+	}
+	if c.CertFile != "" {
+		_ = os.Setenv("SSL_CERT_FILE", c.CertFile)
+	}
+	cloud := drives.New(st.DataDir)
+	cloud.On = func() bool { return service.DrivesOn(st) }
+	drives.Default.Store(cloud)
 	vfs.SetHostMemoryCache(96 << 20)
 	vfs.SetHostDiskCache(diskCacheDir(), c.DiskCacheMB<<20)
 
@@ -119,6 +131,7 @@ func start(c startConfig) error {
 	a := service.NewAppAPI(st, fi, gw, mpv.NewController(c.DataDir, st, fi), false)
 	// After it: it names the device, too, but not as an iPhone or an iPad.
 	vfs.SetMediaBrowserDevice(deviceName(c.Device), deviceID(c.DataDir))
+	cloud.Started = a.TidyDrives
 	a.HostInit()
 	a.ResetServerStatus()
 	service.StartDownloads(a)

@@ -1,5 +1,5 @@
-> **Android 原生移植（开发预览）**：本 fork 增加 Jetpack Compose + JNI Go 共享核心 + libmpv 的手机端。
-> [Android 构建、功能与验证状态](android/README.md) · [Android 分支](https://github.com/lei1024/MyPlayerGO/tree/android-native)。桌面/iOS 功能清单不自动等同于 Android 支持。
+> **Android 原生移植（0.2.0 预览）**：本 fork 增加 Jetpack Compose + JNI Go 共享核心 + libmpv 的手机端，手机内置原版 OpenList 网盘插件，无需独立影视站。
+> [下载 Android APK](https://github.com/lei1024/MyPlayerGO/releases/tag/android-v0.2.0) · [Android 构建、功能与验证状态](android/README.md) · [Android 分支](https://github.com/lei1024/MyPlayerGO/tree/android-native)。桌面/iOS 功能清单不自动等同于 Android 支持。
 
 <div align="center">
   <picture>

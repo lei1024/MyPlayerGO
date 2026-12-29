@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -310,6 +311,21 @@ func (a *AppAPI) saveDrive(host, kind, name, serverID string) (store.MountServer
 		srv = store.MountServer{Name: a.driveName(name), Protocol: "WebDAV", Scheme: "http", Host: host, Path: drives.DavPath(host), Pinned: true}
 	}
 	srv.NeedsLogin, srv.Status, srv.LastError = false, "idle", ""
+	// Android's form is meant to return an actually browsable mount. Some
+	// OpenList drivers report a successful storage initialization even when
+	// their first authenticated directory request will fail.
+	if runtime.GOOS == "android" {
+		if _, err := vfs.ListDir(srv, a.gateway.BaseURL, "/"); err != nil {
+			if !known {
+				if m := drives.Default.Load(); m != nil {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					_ = m.Remove(ctx, host)
+					cancel()
+				}
+			}
+			return store.MountServer{}, err
+		}
+	}
 	return a.UpsertServer(srv)
 }
 
