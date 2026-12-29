@@ -1,4 +1,4 @@
-//go:build ios || hosttest
+//go:build ios || android || hosttest
 
 package vfs
 

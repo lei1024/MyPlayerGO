@@ -1,3 +1,5 @@
+//go:build ios || android
+
 package i18n
 
 // HostTag is the phone's language ("zh-TW"), which the app says before it

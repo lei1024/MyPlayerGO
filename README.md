@@ -1,3 +1,6 @@
+> **Android 原生移植（开发预览）**：本 fork 增加 Jetpack Compose + JNI Go 共享核心 + libmpv 的手机端。
+> [Android 构建、功能与验证状态](android/README.md) · [Android 分支](https://github.com/lei1024/MyPlayerGO/tree/android-native)。桌面/iOS 功能清单不自动等同于 Android 支持。
+
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.png" />
