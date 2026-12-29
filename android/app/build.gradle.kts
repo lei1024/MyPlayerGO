@@ -10,8 +10,8 @@ android {
         applicationId = "lei.myplayergo.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 200
-        versionName = "0.2.0-android"
+        versionCode = 300
+        versionName = "0.3.0-android"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

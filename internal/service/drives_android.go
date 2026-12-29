@@ -14,9 +14,20 @@ import (
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
 
+// AndroidDriveForm reuses the original Go form and provider authorization
+// strategy. Mobile UI doesn't maintain a separate list of login URLs,
+// cookie names or flows as desktop drivers evolve.
+type AndroidDriveForm struct {
+	DriveForm
+	Flow       drives.Flow `json:"flow"`
+	LoginURL   string      `json:"loginUrl,omitempty"`
+	CookieURL  string      `json:"cookieUrl,omitempty"`
+	CookieName string      `json:"cookieName,omitempty"`
+}
+
 // AndroidDriveForms extends the desktop's dynamic catalogue with the known
 // provider credential forms and a WebDAV gateway (for cloud drives offering one).
-func (a *AppAPI) AndroidDriveForms() ([]DriveForm, error) {
+func (a *AppAPI) AndroidDriveForms() ([]AndroidDriveForm, error) {
 	if err := a.drivesReady(); err != nil {
 		return nil, err
 	}
@@ -24,13 +35,14 @@ func (a *AppAPI) AndroidDriveForms() ([]DriveForm, error) {
 	if err != nil {
 		return nil, err
 	}
-	forms := []DriveForm{}
+	forms := []AndroidDriveForm{}
 	for driver, fields := range all {
 		kind := ""
 		var defaults map[string]any
+		var provider drives.Kind
 		for _, k := range drives.Kinds {
 			if k.Driver == driver {
-				kind, defaults = k.ID, k.Addition
+				kind, defaults, provider = k.ID, k.Addition, k
 				break
 			}
 		}
@@ -49,9 +61,13 @@ func (a *AppAPI) AndroidDriveForms() ([]DriveForm, error) {
 			}
 		}
 		f := driveFormOf(kind, driver, fields)
-		forms = append(forms, f)
+		flow := provider.Flow
+		if flow == "" {
+			flow = drives.FlowForm
+		}
+		forms = append(forms, AndroidDriveForm{DriveForm: f, Flow: flow, LoginURL: provider.LoginURL, CookieURL: provider.CookieURL, CookieName: provider.Cookie})
 	}
-	slices.SortFunc(forms, func(x, y DriveForm) int { return strings.Compare(x.Kind, y.Kind) })
+	slices.SortFunc(forms, func(x, y AndroidDriveForm) int { return strings.Compare(x.Kind, y.Kind) })
 	return forms, nil
 }
 

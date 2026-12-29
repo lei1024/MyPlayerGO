@@ -27,6 +27,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import lei.myplayergo.design.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,10 +56,10 @@ import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
-private val bg=Color(0xFF111218)
-private val surface=Color(0xFF1D202A)
-private val accent=Color(0xFFB2A0FF)
-private val muted=Color(0xFF969AAB)
+private val bg:Color @Composable get()=MaterialTheme.colorScheme.background
+private val surface:Color @Composable get()=MaterialTheme.colorScheme.surface
+private val accent:Color @Composable get()=MaterialTheme.colorScheme.primary
+private val muted:Color @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
 
 class MainActivity:ComponentActivity() {
     private val model get()=(application as PlayerApplication).model
@@ -62,15 +69,19 @@ class MainActivity:ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window,false)
         window.statusBarColor=android.graphics.Color.TRANSPARENT
         window.navigationBarColor=android.graphics.Color.TRANSPARENT
-        setContent { MaterialTheme(colorScheme=darkColorScheme(primary=accent,onPrimary=Color(0xFF1A1134),background=bg,surface=surface,onSurface=Color.White)) {
+        val appearancePrefs=getSharedPreferences("appearance",0)
+        setContent {
+            var appearance by remember { mutableStateOf(appearancePrefs.getString("mode","system") ?: "system") }
+            val dark=when(appearance){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
             val visible=model.playerVisible
-            LaunchedEffect(visible,pip) {
+            PlayerTheme(dark=visible||dark) {
+            LaunchedEffect(visible,pip,dark) {
                 val control=WindowInsetsControllerCompat(window,window.decorView)
-                control.isAppearanceLightStatusBars=false;control.isAppearanceLightNavigationBars=false
+                control.isAppearanceLightStatusBars=!visible&&!dark;control.isAppearanceLightNavigationBars=!visible&&!dark
                 if(visible) { control.hide(WindowInsetsCompat.Type.systemBars()); control.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE }
                 else { control.show(WindowInsetsCompat.Type.systemBars());requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; window.attributes=window.attributes.apply { screenBrightness=-1f } }
             }
-            if(visible) PlaybackScreen(model,pip,this@MainActivity) else LibraryScreen(model)
+            if(visible) PlaybackScreen(model,pip,this@MainActivity) else LibraryScreen(model,appearance){appearance=it;appearancePrefs.edit().putString("mode",it).apply()}
         } }
         process(intent)
     }
@@ -87,7 +98,7 @@ class MainActivity:ComponentActivity() {
     }
 }
 
-@Composable private fun LibraryScreen(m:PlayerModel) {
+@Composable private fun LibraryScreen(m:PlayerModel,appearance:String,onAppearance:(String)->Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<JSONObject?>(null) }
@@ -96,41 +107,56 @@ class MainActivity:ComponentActivity() {
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { m.openUri(it) } }
     val open={ picker.launch(arrayOf("video/*","audio/*","application/octet-stream")) }
     val nav=listOf("首页","片库","片源","直播","我的")
-    val icons=listOf(Icons.Default.Home,Icons.Default.Movie,Icons.Default.Storage,Icons.Default.LiveTv,Icons.Default.Person)
     BackHandler(m.activeServer!=null && tab==2) { m.parent() }
     LaunchedEffect(tab,m.ready) { if(m.ready) when(tab) { 3->m.tv();4->m.refreshDl() } }
     Scaffold(containerColor=bg,contentWindowInsets=WindowInsets.safeDrawing,
-        bottomBar={ NavigationBar(containerColor=surface) { nav.forEachIndexed { i,n ->
-            NavigationBarItem(selected=tab==i,onClick={tab=i;query=""},icon={Icon(icons[i],null)},label={Text(n)},colors=NavigationBarItemDefaults.colors(indicatorColor=Color(0xFF3A3155),selectedIconColor=accent,selectedTextColor=accent))
-        } } }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+        bottomBar={ NavigationCapsule(tab){tab=it;query=""} }) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(horizontal=18.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             item {
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("MYPLAYERGO",fontSize=11.sp,color=accent,letterSpacing=3.sp,fontWeight=FontWeight.Bold)
-                        Text(nav[tab],fontSize=34.sp,fontWeight=FontWeight.SemiBold) }
-                    IconButton(onClick={sheet="url"}) { Icon(Icons.Default.Link,"播放链接") }
-                    IconButton(onClick=open) { Icon(Icons.Default.FolderOpen,"打开文件") }
+                Row(Modifier.fillMaxWidth().padding(bottom=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("MYPLAYERGO",fontSize=10.sp,color=muted,letterSpacing=1.5.sp,fontWeight=FontWeight.SemiBold)
+                        Text(nav[tab],style=MaterialTheme.typography.headlineLarge)
+                    }
+                    QuietIcon(Icons.Outlined.Link,"播放链接",{sheet="url"})
+                    QuietIcon(Icons.Outlined.FolderOpen,"打开文件",open)
                 }
-                if(!m.ready) { LinearProgressIndicator(Modifier.fillMaxWidth());Text("正在连接共享播放核心",color=muted,fontSize=12.sp) }
+                if(!m.ready) { LinearProgressIndicator(Modifier.fillMaxWidth());Text("正在连接",color=muted,fontSize=12.sp) }
                 if(m.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(m.error.isNotBlank()) Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF4B2938))) { Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) { Text(m.error,Modifier.weight(1f));IconButton(onClick={m.error=""}){Icon(Icons.Default.Close,"关闭错误")} } }
+                if(m.error.isNotBlank()) Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.errorContainer) {
+                    Row(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text(m.error,Modifier.weight(1f),color=MaterialTheme.colorScheme.onErrorContainer,fontSize=13.sp);IconButton(onClick={m.error=""}){Icon(Icons.Outlined.Close,"关闭错误",tint=MaterialTheme.colorScheme.onErrorContainer)}}
+                }
             }
             when(tab) {
                 0 -> {
-                    item { Box(Modifier.fillMaxWidth().heightIn(min=215.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF39305C),Color(0xFF222B3B),Color(0xFF151820)))).padding(24.dp)) {
-                        Column { Text("CINEMA  /  PERSONAL",fontSize=10.sp,color=accent,letterSpacing=3.sp)
-                            Spacer(Modifier.height(18.dp));Text("你的私人影院",fontSize=30.sp,fontWeight=FontWeight.SemiBold)
-                            Text("网盘、本地文件、NAS 与媒体服务器，随处续播。",color=Color(0xFFCFCCDB),fontSize=14.sp)
-                            Spacer(Modifier.height(18.dp)); Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                                Button(onClick=open) { Icon(Icons.Default.PlayArrow,null);Text(" 打开媒体") }
-                                OutlinedButton(onClick={tab=2;sheet="server"},enabled=m.ready){Text("添加片源")}
+                    item {
+                        HairlineCard {
+                            Column(Modifier.padding(16.dp)) {
+                                Row(verticalAlignment=Alignment.CenterVertically){
+                                    Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceVariant,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(Icons.Outlined.MovieFilter,null,Modifier.size(25.dp))}
+                                    Column(Modifier.weight(1f).padding(start=12.dp)){Text("私人影院",style=MaterialTheme.typography.titleLarge);Text("${m.state.optJSONArray("servers").objects().size} 个片源 · ${m.library.size} 项媒体",style=MaterialTheme.typography.bodySmall,color=muted)}
+                                }
+                                Spacer(Modifier.height(14.dp))
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    Button(onClick=open,modifier=Modifier.weight(1f)){Icon(Icons.Outlined.PlayArrow,null,Modifier.size(18.dp));Text("打开媒体")}
+                                    OutlinedButton(onClick={tab=2;sheet="server"},enabled=m.ready,modifier=Modifier.weight(1f)){Icon(Icons.Outlined.Add,null,Modifier.size(18.dp));Text("添加片源")}
+                                }
                             }
                         }
-                    } }
-                    item { MediaRow(json("title" to "连接我的网盘"),"夸克、115、阿里、百度、天翼等 · 手机内置 OpenList",onClick={tab=2;driveServer=null;sheet="drives"}) }
-                    item { Section("继续观看","本地与共享核心的真实历史") }
-                    items(m.local){v->MediaRow(v,"本地 · "+formatTime(v.optDouble("position",0.0)),onClick={m.play(v)})}
-                    items(m.state.optJSONArray("history").objects()){v->MediaRow(v,"网络 · "+formatTime(v.optDouble("positionSec",0.0)),onClick={m.play(v)})}
+                    }
+                    item { FlatAction("连接我的网盘",Icons.Outlined.CloudQueue,"夸克、115、阿里、百度、天翼等",enabled=m.ready){tab=2;driveServer=null;sheet="drives"} }
+                    if(m.library.isNotEmpty()) {
+                        item { Section("最近影片","${m.library.size} 部已扫描媒体") }
+                        items(m.library.take(6).chunked(2)) { row ->
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                                row.forEach { v->PosterTile(v,Modifier.weight(1f),{selected=v;sheet="media"},{m.play(v)}) }
+                                if(row.size==1)Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    item { Section("继续观看","") }
+                    items(m.local){v->MediaRow(v,"本地  "+formatTime(v.optDouble("position",0.0)),onClick={m.play(v)})}
+                    items(m.state.optJSONArray("history").objects()){v->MediaRow(v,"继续观看  "+formatTime(v.optDouble("positionSec",0.0)),onClick={m.play(v)})}
                     if(m.local.isEmpty()&&m.state.optJSONArray("history").objects().isEmpty()) item { Empty("还没有播放记录","打开视频后，这里会出现续播入口。") }
                     item { TextButton(onClick={m.testClip()}){Icon(Icons.Default.Science,null);Text(" 播放诊断测试片")} }
                 }
@@ -141,13 +167,19 @@ class MainActivity:ComponentActivity() {
                     val filtered=m.library.filter { it.name().contains(query,true) }
                     item { Section("媒体库","${filtered.size} 项 · 扫描你的片源") }
                     if(filtered.isEmpty()) item { Empty("片库尚未扫描","添加媒体源后，点右上角扫描。") }
-                    items(filtered){v->MediaRow(v,v.optString("year").takeUnless{it=="0"}.orEmpty(),onClick={m.play(v)},more={selected=v;sheet="media"})}
+                    items(filtered.chunked(2)) { row ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            row.forEach { v->PosterTile(v,Modifier.weight(1f),{selected=v;sheet="media"},{m.play(v)}) }
+                            if(row.size==1)Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
                 2 -> {
                     val srv=m.activeServer
                     if(srv==null) {
-                        item { Button(onClick={driveServer=null;sheet="drives"},enabled=m.ready,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Cloud,null);Text(" 添加网盘 · 插件")} }
-                        item { OutlinedButton(onClick={sheet="server"},enabled=m.ready,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Add,null);Text(" 添加其他媒体源")} }
+                        item { FlatAction("添加网盘",Icons.Outlined.CloudQueue,"手机内置 OpenList",enabled=m.ready){driveServer=null;sheet="drives"} }
+                        item { FlatAction("添加媒体源",Icons.Outlined.Add,"本地、NAS 与影视服务器",enabled=m.ready){sheet="server"} }
+                        item { Section("我的片源","") }
                         items(m.state.optJSONArray("servers").objects()){v->
                             val kind=driveKind(v)
                             MediaRow(v,if(kind.isNotBlank()) "网盘 · "+driveName(kind)+(if(v.optBoolean("needsLogin")) " · 需要重新登录" else "") else v.optString("protocol").uppercase()+" · "+v.optString("host"),onClick={if(kind.isNotBlank()&&v.optBoolean("needsLogin")) {driveServer=v;sheet="drives"} else m.browse(v)},more={driveServer=v;sheet="sourceOptions"})
@@ -174,13 +206,15 @@ class MainActivity:ComponentActivity() {
                     if(m.downloads.isEmpty()) item { Empty("还没有下载任务","在片库或文件详情中选择下载。") }
                     item { Section("插件","手机本机运行，按需启动") }
                     item { MediaRow(json("title" to "网盘插件 · OpenList"),"添加、管理及重新登录网盘",onClick={driveServer=null;sheet="drives"}) }
+                    item { Section("外观","") }
+                    item { HairlineCard { Row(Modifier.padding(10.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("system" to "跟随系统","light" to "浅色","dark" to "深色").forEach{(key,name)->FilterChip(selected=appearance==key,onClick={onAppearance(key)},label={Text(name)})}} } }
                     item { Section("播放体验","能力与账户") }
                     item { MediaRow(json("title" to "账户同步"),"同步已配置的账户",onClick={m.sync()},more={sheet="cloud"}) }
                     item { MediaRow(json("title" to "配置海报与元数据"),"使用自己的 TMDB API Key",onClick={sheet="metadata"}) }
                     item { MediaRow(json("title" to "电影票夹"),"查看共享核心生成的记录",onClick={m.tickets();sheet="tickets"}) }
                     item { MediaRow(json("title" to "弹幕服务"),"使用自己的服务地址",onClick={sheet="danmaku"}) }
                     item { MediaRow(json("title" to "设备播放能力"),"HDR、解码器与蓝光能力说明",onClick={sheet="capabilities"}) }
-                    item { Text("MyPlayerGO Android · 原生 Compose / Go / libmpv",color=muted,fontSize=12.sp) }
+                    item { Text("MyPlayerGO Android 0.3.0",color=muted,fontSize=12.sp) }
                 }
             }
         }
@@ -216,23 +250,66 @@ class MainActivity:ComponentActivity() {
     }
 }
 
-@Composable private fun Section(title:String,subtitle:String) { Column { Text(title,fontSize=21.sp,fontWeight=FontWeight.SemiBold);Text(subtitle,color=muted,fontSize=12.sp) } }
-@Composable private fun Empty(title:String,subtitle:String) { Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=surface),shape=RoundedCornerShape(20.dp)){ Column(Modifier.padding(20.dp)){Text(title,fontWeight=FontWeight.Medium);Text(subtitle,color=muted,fontSize=13.sp,modifier=Modifier.padding(top=5.dp))} } }
+@Composable private fun Section(title:String,subtitle:String) {
+    Row(Modifier.fillMaxWidth().padding(top=9.dp,bottom=2.dp),verticalAlignment=Alignment.CenterVertically){
+        Text(title,style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+        if(subtitle.isNotBlank())Text(subtitle,style=MaterialTheme.typography.bodySmall,color=muted,maxLines=1)
+    }
+}
+@Composable private fun Empty(title:String,subtitle:String) {
+    HairlineCard{
+        Column(Modifier.fillMaxWidth().padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+            Icon(Icons.Outlined.Movie,null,Modifier.size(34.dp),tint=muted)
+            Spacer(Modifier.height(8.dp));Text(title,style=MaterialTheme.typography.titleMedium)
+            Text(subtitle,style=MaterialTheme.typography.bodySmall,color=muted,modifier=Modifier.padding(top=4.dp))
+        }
+    }
+}
+@Composable private fun Artwork(url:String,modifier:Modifier,folder:Boolean=false,provider:String=""){
+    val bitmap by produceState<android.graphics.Bitmap?>(null,url) {
+        value=if(url.startsWith("http://")||url.startsWith("https://")) withContext(Dispatchers.IO) { runCatching {
+            val conn=URL(url).openConnection().apply { connectTimeout=3500;readTimeout=3500 }
+            conn.getInputStream().use { BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize=2 }) }
+        }.getOrNull() } else null
+    }
+    val logo=driveLogo(provider)
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
+        when{
+            logo!=null->Image(painterResource(logo),null,Modifier.padding(9.dp).fillMaxSize(),contentScale=ContentScale.Fit)
+            bitmap!=null->Image(bitmap!!.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            else->Icon(if(folder)Icons.Outlined.Folder else Icons.Outlined.Movie,null,tint=muted,modifier=Modifier.size(24.dp))
+        }
+    }
+}
 @Composable private fun MediaRow(item:JSONObject,subtitle:String,onClick:()->Unit,more:(()->Unit)?=null,folder:Boolean=false) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(surface).clickable(onClick=onClick).padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-        val poster=item.optString("posterUrl").ifBlank { item.optJSONObject("media")?.optString("posterUrl").orEmpty() }
-        val bitmap by produceState<android.graphics.Bitmap?>(null,poster) {
-            value=if(poster.startsWith("http://")||poster.startsWith("https://")) withContext(Dispatchers.IO) { runCatching {
-                val conn=URL(poster).openConnection().apply { connectTimeout=3500;readTimeout=3500 }
-                conn.getInputStream().use { BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize=3 }) }
-            }.getOrNull() } else null
+    val poster=item.optString("posterUrl").ifBlank { item.optJSONObject("media")?.optString("posterUrl").orEmpty() }
+    val provider=driveKind(item)
+    HairlineCard(onClick=onClick){
+        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
+            Artwork(poster,Modifier.size(if(provider.isNotBlank()||folder)44.dp else 46.dp,if(provider.isNotBlank()||folder)44.dp else 62.dp),folder,provider)
+            Column(Modifier.weight(1f).padding(horizontal=11.dp)){
+                Text(item.name().ifBlank{"未命名"},style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+                if(subtitle.isNotBlank())Text(subtitle,color=muted,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+                val current=item.optDouble("positionSec",item.optDouble("position",0.0))
+                val duration=item.optDouble("durationSec",0.0)
+                if(duration>0&&current>0){Spacer(Modifier.height(6.dp));LinearProgressIndicator(progress={(current/duration).coerceIn(0.0,1.0).toFloat()},modifier=Modifier.fillMaxWidth().height(3.dp).clip(CircleShape))}
+            }
+            IconButton(onClick=more?:onClick,modifier=Modifier.size(40.dp)){Icon(if(more==null)Icons.Outlined.ChevronRight else Icons.Outlined.MoreHoriz,if(more==null)"打开" else "更多",tint=muted)}
         }
-        Box(Modifier.size(50.dp,64.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF39304C)),contentAlignment=Alignment.Center) {
-            if(bitmap!=null) Image(bitmap!!.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-            else Icon(if(folder)Icons.Default.Folder else Icons.Default.Movie,null,tint=accent)
+    }
+}
+@Composable private fun PosterTile(item:JSONObject,modifier:Modifier,onDetail:()->Unit,onPlay:()->Unit){
+    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick=onDetail)){
+        Box {
+            Artwork(item.optString("posterUrl"),Modifier.fillMaxWidth().aspectRatio(2f/3))
+            FilledIconButton(onClick=onPlay,modifier=Modifier.align(Alignment.BottomEnd).padding(7.dp).size(38.dp),
+                colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color(0xCC151719),contentColor=Color.White)){
+                Icon(Icons.Default.PlayArrow,"播放",Modifier.size(21.dp))
+            }
         }
-        Column(Modifier.weight(1f).padding(horizontal=12.dp)) {Text(item.name().ifBlank{"未命名"},fontWeight=FontWeight.Medium,maxLines=2);if(subtitle.isNotBlank())Text(subtitle,color=muted,fontSize=12.sp,maxLines=2)}
-        IconButton(onClick=more?:onClick) { Icon(if(more==null)Icons.Default.ChevronRight else Icons.Default.MoreVert,if(more==null)"打开" else "更多") }
+        Text(item.name(),style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=6.dp))
+        val meta=listOf(item.optString("year"),item.optString("kind")).filter{it.isNotBlank()&&it!="0"}.joinToString("  ")
+        if(meta.isNotBlank())Text(meta,style=MaterialTheme.typography.bodySmall,color=muted,maxLines=1)
     }
 }
 @Composable private fun FormDialog(title:String,fields:List<Pair<String,String>>,close:()->Unit,confirm:(List<String>)->Unit) {
@@ -309,15 +386,15 @@ class MainActivity:ComponentActivity() {
                     IconButton(onClick={activity.requestedOrientation=if(activity.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE}){Icon(Icons.Default.ScreenRotation,"横竖屏",tint=Color.White)}
                     IconButton(onClick={panel="settings"}){Icon(Icons.Default.Settings,"播放设置",tint=Color.White)}
                 }
-                if(!p.loading) Row(Modifier.align(Alignment.Center),horizontalArrangement=Arrangement.spacedBy(24.dp),verticalAlignment=Alignment.CenterVertically) {
-                    IconButton(onClick={m.engine.seek(p.position-10)}){Icon(Icons.Default.Replay10,"后退 10 秒",Modifier.size(34.dp),tint=Color.White)}
-                    FilledIconButton(onClick={m.engine.toggle()},modifier=Modifier.size(68.dp)){Icon(if(p.paused)Icons.Default.PlayArrow else Icons.Default.Pause,"播放/暂停",Modifier.size(38.dp))}
-                    IconButton(onClick={m.engine.seek(p.position+10)}){Icon(Icons.Default.Forward10,"前进 10 秒",Modifier.size(34.dp),tint=Color.White)}
+                if(!p.loading) Row(Modifier.align(Alignment.Center),horizontalArrangement=Arrangement.spacedBy(20.dp),verticalAlignment=Alignment.CenterVertically) {
+                    FilledIconButton(onClick={m.engine.seek(p.position-10)},colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color(0x77303237),contentColor=Color.White)){Icon(Icons.Default.Replay10,"后退 10 秒",Modifier.size(27.dp))}
+                    FilledIconButton(onClick={m.engine.toggle()},modifier=Modifier.size(56.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color(0xBB303237),contentColor=Color.White)){Icon(if(p.paused)Icons.Default.PlayArrow else Icons.Default.Pause,"播放/暂停",Modifier.size(32.dp))}
+                    FilledIconButton(onClick={m.engine.seek(p.position+10)},colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color(0x77303237),contentColor=Color.White)){Icon(Icons.Default.Forward10,"前进 10 秒",Modifier.size(27.dp))}
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color(0xE6000000)))).navigationBarsPadding().padding(18.dp)) {
                     if(p.duration>0) Slider(value=seeking?:p.position.toFloat().coerceIn(0f,p.duration.toFloat()),onValueChange={seeking=it},valueRange=0f..p.duration.toFloat(),onValueChangeFinished={seeking?.let{m.engine.seek(it.toDouble())};seeking=null})
-                    Row(verticalAlignment=Alignment.CenterVertically){Text("${formatTime(seeking?.toDouble()?:p.position)} / ${formatTime(p.duration)}",color=Color.White,modifier=Modifier.weight(1f));if(m.discTitles.isNotEmpty())TextButton(onClick={panel="disc"}){Text("蓝光标题")};TextButton(onClick={panel="tracks"}){Text("音轨 / 字幕")};TextButton(onClick={panel="speed"}){Text("${p.speed}×")}}
-                    Text("左右滑动快进 · 两侧上下调节 · 双击跳转",color=muted,fontSize=11.sp)
+                    Row(verticalAlignment=Alignment.CenterVertically){Text("${formatTime(seeking?.toDouble()?:p.position)} / ${formatTime(p.duration)}",color=Color.White,fontFamily=FontFamily.Monospace,fontSize=12.sp,modifier=Modifier.weight(1f));if(m.discTitles.isNotEmpty())TextButton(onClick={panel="disc"}){Text("蓝光标题")};TextButton(onClick={panel="tracks"}){Text("音轨 / 字幕")};TextButton(onClick={panel="speed"}){Text("${p.speed}×")}}
+
                 }
             }
         }
