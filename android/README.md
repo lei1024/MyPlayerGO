@@ -13,8 +13,8 @@
 
 | 能力 | Android 状态 |
 |---|---|
-| Compose 原生、Go 核心、arm64 JNI | 已构建；模拟器启动验证 |
-| 文件、网络地址、轨道、播放手势 | 原生实现，需按下方验收 |
+| Compose 原生、Go 核心、arm64 JNI | 已构建；模拟器启动验证通过 |
+| 文件、网络地址、轨道、播放手势 | 原生实现；本地诊断片和 M3U 网络播放实测通过 |
 | SMB/WebDAV/NFS/SFTP/FTP、Jellyfin/Emby/Plex/飞牛 | 复用原项目协议服务，未覆盖所有真实服务器 |
 | 下载、云账户、IPTV、票夹、弹幕 | 真实 Go API 接入；非所有边界已完成实测 |
 | 蓝光 ISO/BDMV 直接播放及 MPLS 标题 | 复用原项目解析；具体影片需验证 |
@@ -41,6 +41,8 @@ cd android
 ```sh
 ffmpeg -f lavfi -i 'testsrc2=size=640x360:rate=30' -t 18 -an -c:v libx264 -pix_fmt yuv420p -crf 28 -movflags +faststart app/src/main/assets/diagnostic.mp4
 ```
+
+[本次实际验证记录与截图](docs/VERIFICATION.md)
 
 ## 验收
 1. 首次启动打开首页，确认核心初始化无错误；五个导航页可访问。
